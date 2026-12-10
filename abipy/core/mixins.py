@@ -824,8 +824,10 @@ class NotebookWriter(HasNotebookTools, metaclass=abc.ABCMeta):
     @classmethod
     def pickle_load(cls, filepath: str):
         """Loads the object from a pickle file."""
+        from abipy.tools.serialization import restricted_pickle_load
+
         with open(filepath, "rb") as fh:
-            new = pickle.load(fh)
+            new = restricted_pickle_load(fh)
             # assert cls is new.__class__
             return new
 

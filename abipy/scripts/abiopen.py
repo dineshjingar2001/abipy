@@ -381,10 +381,10 @@ def main():
 
     if options.filepath.endswith(".pickle") and not options.filepath.endswith("__AbinitFlow__.pickle"):
         # Handle pickle file.
-        import pickle
+        from abipy.tools.serialization import restricted_pickle_load
 
         with open(options.filepath, "rb") as fh:
-            obj = pickle.load(fh)
+            obj = restricted_pickle_load(fh)
 
         return handle_object(obj, options)
 

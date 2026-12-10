@@ -18,6 +18,74 @@ from monty.json import MontyDecoder, MontyEncoder
 from abipy.tools.context_managers import Timer
 from abipy.tools.typing import PathLike
 
+_SAFE_PICKLE_MODULE_PREFIXES = (
+    "abipy",
+    "pymatgen",
+    "monty",
+    "numpy",
+    "scipy",
+    "pandas",
+    "spglib",
+    "ase",
+    "phonopy",
+    "matplotlib",
+    "netCDF4",
+)
+
+_SAFE_PICKLE_GLOBALS = {
+    ("builtins", "bool"),
+    ("builtins", "bytearray"),
+    ("builtins", "bytes"),
+    ("builtins", "complex"),
+    ("builtins", "dict"),
+    ("builtins", "float"),
+    ("builtins", "frozenset"),
+    ("builtins", "int"),
+    ("builtins", "list"),
+    ("builtins", "object"),
+    ("builtins", "range"),
+    ("builtins", "set"),
+    ("builtins", "slice"),
+    ("builtins", "str"),
+    ("builtins", "tuple"),
+    ("collections", "Counter"),
+    ("collections", "OrderedDict"),
+    ("collections", "defaultdict"),
+    ("collections", "deque"),
+    ("copyreg", "_reconstructor"),
+    ("copy_reg", "_reconstructor"),
+    ("datetime", "date"),
+    ("datetime", "datetime"),
+    ("datetime", "time"),
+    ("datetime", "timedelta"),
+    ("datetime", "timezone"),
+    ("decimal", "Decimal"),
+    ("fractions", "Fraction"),
+    ("pathlib", "Path"),
+    ("pathlib", "PosixPath"),
+    ("pathlib", "PurePosixPath"),
+    ("pathlib", "PureWindowsPath"),
+    ("pathlib", "WindowsPath"),
+    ("uuid", "UUID"),
+}
+
+
+class RestrictedUnpickler(pickle.Unpickler):
+    """Unpickler that restricts deserialization to safe scientific and built-in data types."""
+
+    def find_class(self, module: str, name: str):
+        """Allow only whitelisted scientific and built-in data types."""
+        if (module, name) in _SAFE_PICKLE_GLOBALS or any(
+            module == prefix or module.startswith(f"{prefix}.") for prefix in _SAFE_PICKLE_MODULE_PREFIXES
+        ):
+            return super().find_class(module, name)
+        raise pickle.UnpicklingError(f"Disallowed pickle global: {module}.{name}")
+
+
+def restricted_pickle_load(fileobj, **kwargs) -> Any:
+    """Deserialize an object from a pickle stream using ``RestrictedUnpickler``."""
+    return RestrictedUnpickler(fileobj, **kwargs).load()
+
 
 class Serializable:
     """Mixin to support both pickle and JSON I/O."""
@@ -26,7 +94,7 @@ class Serializable:
     def pickle_load(cls, filepath: PathLike):
         """Load an object from a pickle file."""
         with open(filepath, "rb") as f:
-            obj = pickle.load(f)
+            obj = restricted_pickle_load(f)
 
         if obj.__class__ != cls:
             raise TypeError(f"{obj.__class__=} != {cls=}")
@@ -93,7 +161,7 @@ class PmgPickler(pickle.Pickler):
         return None
 
 
-class PmgUnpickler(pickle.Unpickler):
+class PmgUnpickler(RestrictedUnpickler):
     """
     Persistence of External Objects as described in section 12.1.5.1 of
     https://docs.python.org/3/library/pickle.html
@@ -178,7 +246,7 @@ class HasPickleIO:
             open(filepath, "rb") as fh,
             Timer(header=f"Reconstructing {cls.__name__} instance from file: {filepath!s}", footer="") as timer,
         ):
-            return pickle.load(fh)
+            return restricted_pickle_load(fh)
 
     def pickle_dump(self, workdir: PathLike, basename: str | None = None) -> Path:
         """Write pickle file. Return path to file"""
